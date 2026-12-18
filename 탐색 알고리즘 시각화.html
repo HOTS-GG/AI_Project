@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>탐색 알고리즘 시각화</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* 배치: PC는 설정 | 트리 | 진행 상황 3단, 모바일은 한 줄로 쌓고 재생 막대를 아래에 고정 */
+:root{
+  --bg:#f3f4f7; --surface:#ffffff; --line:#d8dce4; --text:#1b2130; --muted:#667085;
+  --accent:#2456c8; --on-accent:#ffffff;
+  --wait-fill:#fdefc8; --wait-line:#d99a16;
+  --done-fill:#dde5f6; --done-line:#7c90ba;
+  --goal:#d23c3c; --path:#17966a;
+  --font:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  --mono:"IBM Plex Mono",Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#13161c; --surface:#1b1f27; --line:#323947; --text:#e6e9ef; --muted:#98a2b3;
+    --accent:#7aa2ff; --on-accent:#0e1524;
+    --wait-fill:#4a3a10; --wait-line:#e2ab3c;
+    --done-fill:#283249; --done-line:#7387b3;
+    --goal:#ff6e6e; --path:#3dcf93;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#13161c; --surface:#1b1f27; --line:#323947; --text:#e6e9ef; --muted:#98a2b3;
+  --accent:#7aa2ff; --on-accent:#0e1524;
+  --wait-fill:#4a3a10; --wait-line:#e2ab3c;
+  --done-fill:#283249; --done-line:#7387b3;
+  --goal:#ff6e6e; --path:#3dcf93;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:14px;line-height:1.55}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,.node:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1{font-size:15px;font-weight:600;margin:0;white-space:nowrap}
+h2{font-size:12px;font-weight:600;color:var(--muted);margin:0 0 6px}
+
+.top{display:flex;align-items:center;gap:20px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+.tabs{display:flex;gap:2px;flex:1;min-width:0}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:12px 14px 10px;font-weight:500;color:var(--muted);white-space:nowrap}
+.tabs button[aria-selected="true"]{color:var(--accent);border-bottom-color:var(--accent)}
+.tabs button:disabled{opacity:.35;cursor:default}
+.top-actions{display:flex;gap:8px}
+.btn{background:var(--surface);border:1px solid var(--line);border-radius:4px;padding:6px 12px}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:500}
+.btn:disabled{opacity:.4;cursor:default}
+
+.settings{background:var(--surface);padding:16px;display:flex;flex-direction:column;gap:18px}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label,.field .lab{font-size:12px;font-weight:600;color:var(--muted);display:flex;justify-content:space-between}
+.field output{color:var(--text);font-variant-numeric:tabular-nums}
+.field input[type=range]{width:100%;accent-color:var(--accent);margin:0}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.seg button{background:none;border:0;padding:6px 0}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);font-weight:500}
+.hint{font-size:12px;color:var(--muted);margin:0}
+
+.main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.algo-line{padding:12px 16px 0;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.algo-line strong{font-size:15px;font-weight:600;white-space:nowrap}
+.algo-line span{color:var(--muted);font-size:13px}
+.fig{background:var(--surface);border:1px solid var(--line);border-radius:6px;overflow:auto;display:flex}
+.fig svg{margin:auto;flex:none;display:block}
+.main>.fig{margin:10px 16px 0;flex:1;min-height:240px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;padding:10px 16px;font-size:12px;color:var(--muted);list-style:none;margin:0}
+.legend li{display:flex;align-items:center;gap:6px}
+.dot{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--muted);background:var(--surface);flex:none}
+.dot.wait{background:var(--wait-fill);border-color:var(--wait-line)}
+.dot.cur{background:var(--accent);border-color:var(--accent)}
+.dot.done{background:var(--done-fill);border-color:var(--done-line)}
+.dot.goal{margin-inline:3px;border-color:var(--goal);box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--goal)}
+.dot.path{border-color:var(--path);border-width:3px}
+
+.player{display:flex;align-items:center;gap:8px;padding:10px 16px;background:var(--surface);border-top:1px solid var(--line)}
+.player .btn{min-width:44px;padding:7px 10px}
+.player #btnPlay{min-width:72px}
+.player .count{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.player select{border:1px solid var(--line);border-radius:4px;background:var(--surface);padding:6px 6px}
+
+.status{background:var(--surface);padding:16px;display:flex;flex-direction:column;gap:18px;overflow:auto}
+.msg{margin:0;font-size:15px;min-height:3.1em}
+.cells{display:flex;flex-wrap:wrap;gap:0;min-height:44px}
+.cell{border:1px solid var(--line);margin:0 -1px -1px 0;padding:4px 9px;text-align:center;min-width:40px;background:var(--wait-fill)}
+.cell b{display:block;font-family:var(--mono);font-weight:600}
+.cell small{display:block;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.cell:first-child{border-color:var(--wait-line);position:relative;z-index:1}
+.empty{color:var(--muted);align-self:center}
+.order{margin:0;font-family:var(--mono);font-size:14px;word-spacing:2px;min-height:1.5em}
+.result{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 14px}
+.result dt{color:var(--muted)}
+.result dd{margin:0;font-variant-numeric:tabular-nums}
+.terms{margin:0;display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px}
+.terms dt{font-family:var(--mono);font-weight:600}
+.terms dd{margin:0;color:var(--muted)}
+
+.cmp{padding:4px 16px 16px;overflow:auto;flex:1;min-height:0}
+.cmp h2{font-size:13px;color:var(--text);margin:14px 0 8px}
+.cmp .fig{margin-bottom:10px}
+.cmp table{border-collapse:collapse;width:100%;background:var(--surface);border:1px solid var(--line)}
+.cmp th,.cmp td{border-bottom:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top}
+.cmp th{font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap}
+.cmp td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.cmp td.seq{font-family:var(--mono);font-size:13px}
+.cmp tr.best td.num{color:var(--path);font-weight:600}
+.cmp p{color:var(--muted);font-size:13px;margin:10px 0 0;max-width:70ch}
+
+/* 트리 */
+.edge{stroke:var(--line);stroke-width:1.5}
+.edge.walked{stroke:var(--done-line)}
+.edge.onpath{stroke:var(--path);stroke-width:3.5}
+.node circle.body{fill:var(--surface);stroke:var(--muted);stroke-width:1.5;transition:fill .2s}
+.node text.lab{font-family:var(--mono);font-size:13px;font-weight:600;fill:var(--text);text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.node.s-wait circle.body{fill:var(--wait-fill);stroke:var(--wait-line);stroke-width:2}
+.node.s-done circle.body{fill:var(--done-fill);stroke:var(--done-line)}
+.node.s-cur circle.body{fill:var(--accent);stroke:var(--accent)}
+.node.s-cur text.lab{fill:var(--on-accent)}
+.node.onpath circle.body{stroke:var(--path);stroke-width:3.5}
+.node circle.ring{fill:none;stroke:var(--goal);stroke-width:2}
+.node.pick{cursor:pointer}
+.ord{font-size:11px;font-weight:600;fill:var(--accent);text-anchor:middle;font-variant-numeric:tabular-nums;paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}
+.hval,.cost{font-size:11px;text-anchor:middle;paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}
+.hval{fill:var(--muted)}
+.cost{fill:var(--text);font-weight:600;dominant-baseline:central;stroke:none}
+.level{stroke:var(--line);stroke-width:1;stroke-dasharray:3 4}
+.level-lab{font-size:11px;fill:var(--muted);dominant-baseline:central;font-variant-numeric:tabular-nums}
+.gnode text.lab{font-size:14px}
+.hin{font-size:10.5px;fill:var(--muted);text-anchor:middle;dominant-baseline:central;pointer-events:none;font-variant-numeric:tabular-nums}
+.node.s-cur .hin{fill:var(--on-accent)}
+.tag{font-size:11px;fill:var(--muted);text-anchor:middle}
+.wbox{fill:var(--surface)}
+@media (prefers-reduced-motion:reduce){.node circle.body{transition:none}}
+
+[hidden]{display:none!important}
+
+/* PC 화면 */
+body.v-desktop .app{height:100%;display:grid;grid-template-columns:230px minmax(0,1fr) 310px;grid-template-rows:auto minmax(0,1fr)}
+body.v-desktop .top{grid-column:1/-1}
+body.v-desktop .settings{border-right:1px solid var(--line);overflow:auto}
+body.v-desktop .status{border-left:1px solid var(--line)}
+body.v-desktop .app.is-cmp{grid-template-columns:230px minmax(0,1fr)}
+body.v-desktop .only-m{display:none}
+
+/* 모바일 화면 */
+body.v-mobile{height:auto;min-height:100%}
+body.v-mobile .app{min-height:100vh;display:flex;flex-direction:column;background:var(--bg);}
+body.v-mobile .top{flex-wrap:wrap;gap:0 8px;padding:8px 12px 0;position:sticky;top:0;z-index:5}
+body.v-mobile h1{flex:1}
+body.v-mobile .tabs{order:3;flex:0 0 100%;overflow-x:auto;margin-top:4px}
+body.v-mobile .tabs button{flex:1;padding:10px 6px 8px}
+body.v-mobile .settings{border-bottom:1px solid var(--line);padding:14px 16px;gap:14px}
+body.v-mobile .settings:not(.open){display:none}
+body.v-mobile .main{display:contents}
+body.v-mobile .main>.fig{flex:none;min-height:0}
+body.v-mobile .fig svg{margin:6px auto}
+body.v-mobile .status{border-top:1px solid var(--line);overflow:visible;gap:16px}
+body.v-mobile .msg{font-size:14px}
+body.v-mobile .player{order:99;position:sticky;bottom:0;z-index:5;margin-top:auto;gap:6px;padding:8px 12px}
+body.v-mobile .player .btn{flex:1;min-width:0;padding:10px 0}
+body.v-mobile .player #btnPlay{flex:1.6}
+body.v-mobile .player select,body.v-mobile .player .ends{display:none}
+body.v-mobile .player .count{margin-left:4px;font-size:12px}
+body.v-mobile .cmp{padding-top:10px}
+body.v-mobile .cmp th,body.v-mobile .cmp td{padding:8px}
+</style>
+</head>
+<body class="v-desktop">
+<div class="app" id="app">
+  <header class="top">
+    <h1>탐색 알고리즘 시각화</h1>
+    <nav class="tabs" id="tabs" role="tablist" aria-label="알고리즘">
+      <button role="tab" data-tab="bfs">BFS</button>
+      <button role="tab" data-tab="dfs">DFS</button>
+      <button role="tab" data-tab="gbfs">최상우선</button>
+      <button role="tab" data-tab="astar">A*</button>
+      <button role="tab" data-tab="cmp">비교</button>
+    </nav>
+    <div class="top-actions">
+      <button class="btn only-m" id="btnSet" aria-expanded="false">설정</button>
+    </div>
+  </header>
+
+  <aside class="settings" id="settings">
+    <div class="field" id="fMode">
+      <span class="lab">방식</span>
+      <div class="seg" id="mode">
+        <button data-mode="search" aria-pressed="true">탐색</button>
+        <button data-mode="traverse" aria-pressed="false">순회</button>
+      </div>
+      <p class="hint" id="modeHint"></p>
+    </div>
+    <div class="field" id="fTreeN">
+      <label for="rngTree">트리 노드 수 <output id="outTree">12</output></label>
+      <input type="range" id="rngTree" min="5" max="20" value="12">
+    </div>
+    <div class="field" id="fGraphN">
+      <label for="rngGraph">그래프 노드 수 <output id="outGraph">7</output></label>
+      <input type="range" id="rngGraph" min="6" max="10" value="7">
+    </div>
+    <button class="btn" id="btnNew">새 트리 만들기</button>
+  </aside>
+
+  <main class="main">
+    <div class="algo-line"><strong id="algoName"></strong><span id="algoDesc"></span></div>
+    <div class="fig" id="figWrap"><svg id="fig" role="img" aria-label="탐색 그림"></svg></div>
+    <ul class="legend">
+      <li class="lg-run"><i class="dot"></i>방문 전</li>
+      <li class="lg-run"><i class="dot wait"></i>대기 중</li>
+      <li class="lg-run"><i class="dot cur"></i>지금 꺼낸 노드</li>
+      <li class="lg-run"><i class="dot done"></i>방문 완료</li>
+      <li id="lgGoal"><i class="dot goal"></i>목표(도착) 노드</li>
+      <li id="lgPath"><i class="dot path"></i>찾은 경로</li>
+    </ul>
+    <div class="player" id="player">
+      <button class="btn ends" id="btnFirst" aria-label="처음으로">처음</button>
+      <button class="btn" id="btnPrev">이전</button>
+      <button class="btn primary" id="btnPlay">재생</button>
+      <button class="btn" id="btnNext">다음</button>
+      <button class="btn ends" id="btnLast" aria-label="끝으로">끝</button>
+      <select id="selSpeed" aria-label="재생 속도">
+        <option value="1500">느리게</option>
+        <option value="900" selected>보통</option>
+        <option value="400">빠르게</option>
+      </select>
+      <span class="count" id="count"></span>
+    </div>
+    <section class="cmp" id="cmp" hidden>
+      <h2>트리 · BFS와 DFS</h2>
+      <div class="fig" id="cmpTreeWrap"><svg id="cmpTree" role="img" aria-label="트리"></svg></div>
+      <div id="cmpTreeTable"></div>
+      <h2>그래프 · 최상 우선 탐색과 A* 탐색</h2>
+      <div class="fig" id="cmpGraphWrap"><svg id="cmpGraph" role="img" aria-label="그래프"></svg></div>
+      <div id="cmpGraphTable"></div>
+    </section>
+  </main>
+
+  <section class="status" id="status">
+    <div>
+      <h2>이번 단계</h2>
+      <p class="msg" id="msg"></p>
+    </div>
+    <div>
+      <h2 id="listTitle"></h2>
+      <div class="cells" id="cells"></div>
+    </div>
+    <div>
+      <h2 id="orderTitle"></h2>
+      <p class="order" id="order"></p>
+    </div>
+    <div id="resultBox" hidden>
+      <h2>결과</h2>
+      <dl class="result" id="result"></dl>
+    </div>
+    <div id="termsBox" hidden>
+      <h2>기호</h2>
+      <dl class="terms" id="terms"></dl>
+    </div>
+  </section>
+</div>
+
+<script>
+const ALGOS = {
+  bfs:   { kind: 'tree', short: 'BFS', name: 'BFS · 너비 우선 탐색', list: '큐', title: '큐 (왼쪽부터 꺼냄)',
+           desc: '뿌리 노드에서 가까운 노드부터 한 깊이씩 방문한다. 먼저 넣은 노드를 먼저 꺼낸다.' },
+  dfs:   { kind: 'tree', short: 'DFS', name: 'DFS · 깊이 우선 탐색', list: '스택', title: '스택 (왼쪽부터 꺼냄)',
+           desc: '한 가지를 끝까지 내려간 뒤 되돌아와 다른 가지를 방문한다. 나중에 넣은 노드를 먼저 꺼낸다.' },
+  gbfs:  { kind: 'graph', short: '최상 우선', name: '최상 우선 탐색', title: '후보 목록 (h가 작은 순)',
+           desc: '후보 목록에서 h(n)이 가장 작은 노드를 꺼낸다. 평가 함수는 f(n) = h(n)이다.' },
+  astar: { kind: 'graph', short: 'A*', name: 'A* 탐색', title: '후보 목록 (f가 작은 순)',
+           desc: '후보 목록에서 f(n) = g(n) + h(n)이 가장 작은 노드를 꺼낸다. g(n)은 출발 노드에서 지나온 간선의 가중치 합이다.' }
+};
+const S = { tree: [], goal: 0, graph: null, mode: 'search', tab: 'bfs', steps: [], i: 0, timer: null, tn: 12, gn: 7 };
+const $ = id => document.getElementById(id);
+const isMobile = () => document.body.classList.contains('v-mobile');
+const rnd = n => Math.floor(Math.random() * n);
+
+/* ---------- 트리 (BFS, DFS) ---------- */
+function genTree() {
+  const t = [{ p: -1, l: -1, r: -1, d: 0 }];
+  while (t.length < S.tn) {
+    const cand = t.filter(x => (x.l < 0 || x.r < 0) && x.d < 4);
+    const par = cand[rnd(cand.length)];
+    const side = par.l >= 0 ? 'r' : par.r >= 0 ? 'l' : (Math.random() < 0.5 ? 'l' : 'r');
+    par[side] = t.length;
+    t.push({ p: t.indexOf(par), l: -1, r: -1, d: par.d + 1 });
+  }
+  const kids = x => [x.l, x.r].filter(c => c >= 0);
+  const order = [0];
+  for (let k = 0; k < order.length; k++) order.push(...kids(t[order[k]]));
+  const map = [];
+  order.forEach((old, i) => { map[old] = i; });
+  S.tree = order.map((old, i) => ({
+    id: i, label: String.fromCharCode(65 + i),
+    parent: t[old].p < 0 ? -1 : map[t[old].p],
+    left: t[old].l < 0 ? -1 : map[t[old].l],
+    right: t[old].r < 0 ? -1 : map[t[old].r],
+    children: kids(t[old]).map(c => map[c]),
+    depth: t[old].d, x: 0, y: 0
+  }));
+  const deep = S.tree.filter(x => x.depth >= 2);
+  const pool = deep.length ? deep : S.tree.slice(1);
+  S.goal = pool[rnd(pool.length)].id;
+}
+
+function treePath(id) {
+  const p = [];
+  for (let x = id; x >= 0; x = S.tree[x].parent) p.unshift(x);
+  return p;
+}
+
+function runTree(algo) {
+  const N = S.tree, search = S.mode === 'search', A = ALGOS[algo], L = id => N[id].label;
+  const steps = [], vis = [], fr = [0];
+  const show = () => (algo === 'dfs' ? fr.slice().reverse() : fr.slice()).map(id => ({ id }));
+  steps.push({ cur: -1, fr: show(), vis: [], msg: '뿌리 노드(' + L(0) + ')를 ' + A.list + '에 넣는다.' });
+  while (fr.length) {
+    const id = algo === 'dfs' ? fr.pop() : fr.shift();
+    vis.push(id);
+    const head = (algo === 'bfs' ? '큐의 맨 앞 노드 ' : '스택의 맨 위 노드 ') + L(id) + ' 방문.';
+    if (search && id === S.goal) {
+      steps.push({ cur: id, fr: show(), vis: vis.slice(), done: true, found: true, path: treePath(id), msg: head + ' 목표 노드를 찾았으므로 끝낸다.' });
+      break;
+    }
+    const ch = N[id].children;
+    if (algo === 'dfs') fr.push(...ch.slice().reverse()); else fr.push(...ch);
+    let tail = ' 자식 노드가 없다.';
+    if (ch.length) {
+      tail = ' 자식 노드(' + ch.map(L).join(', ') + ')를 ' + A.list + '에 넣는다.';
+      if (algo === 'dfs' && ch.length === 2) tail += ' 왼쪽 자식을 먼저 꺼내려고 오른쪽 자식을 먼저 넣는다.';
+    }
+    steps.push({ cur: id, fr: show(), vis: vis.slice(), msg: head + tail });
+  }
+  const last = steps[steps.length - 1];
+  if (!last.done) { last.done = true; last.msg += ' 모든 노드를 방문했으므로 끝낸다.'; }
+  return steps;
+}
+
+function drawTree(svg, wrap, st, pickable) {
+  const N = S.tree, search = S.mode === 'search';
+  const W = wrap.clientWidth - 2, gut = 58, pad = 26, lh = isMobile() ? 72 : 80;
+  const sp = Math.max(20, Math.min(64, (W - gut - 2 * pad) / Math.max(N.length - 1, 1)));
+  let k = 0, maxd = 0;
+  (function place(id) {
+    const x = N[id];
+    if (x.left >= 0) place(x.left);
+    x.x = gut + pad + sp * k++;
+    if (x.right >= 0) place(x.right);
+  })(0);
+  N.forEach(x => { x.y = 34 + x.depth * lh; maxd = Math.max(maxd, x.depth); });
+  const w = gut + (N.length - 1) * sp + 2 * pad, h = 34 + maxd * lh + 34;
+  const vis = new Map(st.vis.map((id, i) => [id, i + 1]));
+  const wait = new Set(st.fr.map(e => e.id));
+  const onp = new Set(st.path || []);
+  let s = '';
+  for (let d = 0; d <= maxd; d++) {
+    const y = 34 + d * lh;
+    s += '<line class="level" x1="' + gut + '" y1="' + y + '" x2="' + (w - 6) + '" y2="' + y + '"/>';
+    s += '<text class="level-lab" x="8" y="' + y + '">깊이 ' + d + '</text>';
+  }
+  N.forEach(x => {
+    if (x.parent < 0) return;
+    const p = N[x.parent];
+    const cls = onp.has(x.id) ? ' onpath' : vis.has(x.id) ? ' walked' : '';
+    s += '<line class="edge' + cls + '" x1="' + p.x + '" y1="' + p.y + '" x2="' + x.x + '" y2="' + x.y + '"/>';
+  });
+  N.forEach(x => {
+    const state = x.id === st.cur ? 's-cur' : vis.has(x.id) ? 's-done' : wait.has(x.id) ? 's-wait' : 's-none';
+    const pick = pickable && search && x.id !== 0;
+    s += '<g class="node ' + state + (onp.has(x.id) ? ' onpath' : '') + (pick ? ' pick' : '') + '" data-id="' + x.id + '"' + (pick ? ' tabindex="0" role="button" aria-label="' + x.label + ' 노드를 목표로 정하기"' : '') + '>';
+    if (search && x.id === S.goal) s += '<circle class="ring" cx="' + x.x + '" cy="' + x.y + '" r="21"/>';
+    s += '<circle class="body" cx="' + x.x + '" cy="' + x.y + '" r="16"/>';
+    s += '<text class="lab" x="' + x.x + '" y="' + x.y + '">' + x.label + '</text>';
+    if (vis.has(x.id)) s += '<text class="ord" x="' + (x.x + 22) + '" y="' + (x.y - 15) + '">' + vis.get(x.id) + '</text>';
+    s += '</g>';
+  });
+  setSvg(svg, w, h, W, s);
+}
+
+/* ---------- 그래프 (최상 우선, A*) ---------- */
+function makeGraph(n) {
+  const m = n - 2, nc = m <= 6 ? 2 : 3, names = 'ABCDEFHIJK';
+  const sizes = Array(nc).fill(Math.floor(m / nc));
+  const idx = [...Array(nc).keys()].sort(() => Math.random() - 0.5);
+  for (let i = 0; i < m % nc; i++) sizes[idx[i]]++;
+  const nodes = [{ id: 0, label: 'S', col: 0, row: 0, size: 1 }];
+  const cols = [[0]];
+  sizes.forEach((sz, c) => {
+    const col = [];
+    for (let r = 0; r < sz; r++) { col.push(nodes.length); nodes.push({ id: nodes.length, label: names[nodes.length - 1], col: c + 1, row: r, size: sz }); }
+    cols.push(col);
+  });
+  cols.push([nodes.length]);
+  nodes.push({ id: nodes.length, label: 'G', col: nc + 1, row: 0, size: 1 });
+  const edges = [];
+  const add = (a, b) => edges.push({ a, b, w: 1 + rnd(9) });
+  for (let c = 0; c + 1 < cols.length; c++) {
+    const X = cols[c], Y = cols[c + 1];
+    let i = 0, j = 0;
+    add(X[0], Y[0]);
+    while (i < X.length - 1 || j < Y.length - 1) {
+      const ci = i < X.length - 1, cj = j < Y.length - 1;
+      const pick = ci && cj ? rnd(3) : ci ? 0 : 1;
+      if (pick !== 1) i++;
+      if (pick !== 0) j++;
+      add(X[i], Y[j]);
+    }
+  }
+  cols.forEach(col => { for (let r = 0; r + 1 < col.length; r++) if (Math.random() < 0.35) add(col[r], col[r + 1]); });
+  const adj = nodes.map(() => []);
+  edges.forEach(e => { adj[e.a].push({ to: e.b, w: e.w }); adj[e.b].push({ to: e.a, w: e.w }); });
+  adj.forEach(a => a.sort((p, q) => p.to - q.to));
+  const goal = nodes.length - 1, dist = nodes.map(() => Infinity), done = new Set();
+  dist[goal] = 0;
+  while (done.size < nodes.length) {
+    let u = -1;
+    nodes.forEach(x => { if (!done.has(x.id) && (u < 0 || dist[x.id] < dist[u])) u = x.id; });
+    done.add(u);
+    adj[u].forEach(e => { if (dist[u] + e.w < dist[e.to]) dist[e.to] = dist[u] + e.w; });
+  }
+  nodes.forEach(x => { x.h = x.id === goal ? 0 : Math.max(1, Math.round(dist[x.id] * (0.5 + 0.5 * Math.random()))); });
+  for (let k = 0; k < nodes.length; k++) edges.forEach(e => {
+    nodes[e.a].h = Math.max(nodes[e.a].h, nodes[e.b].h - e.w);
+    nodes[e.b].h = Math.max(nodes[e.b].h, nodes[e.a].h - e.w);
+  });
+  return { nodes, edges, adj, ncols: nc + 2 };
+}
+
+function genGraph() {
+  let keep = null;
+  for (let t = 0; t < 80; t++) {
+    const g = makeGraph(S.gn);
+    const a = runGraph(g, 'gbfs'), b = runGraph(g, 'astar');
+    const tie = a.some(s => s.tie) || b.some(s => s.tie);
+    if (!keep || !tie) keep = g;
+    if (!tie && (a[a.length - 1].cost > b[b.length - 1].cost || Math.random() < 0.15)) break;
+  }
+  S.graph = keep;
+}
+
+function runGraph(G, algo) {
+  const N = G.nodes, goal = N.length - 1, L = id => N[id].label;
+  const key = e => algo === 'gbfs' ? N[e.id].h : e.g + N[e.id].h;
+  const val = e => algo === 'gbfs' ? 'h=' + N[e.id].h : 'f=' + e.g + '+' + N[e.id].h + '=' + (e.g + N[e.id].h);
+  const what = algo === 'gbfs' ? 'h' : 'f';
+  let open = [{ id: 0, g: 0, par: -1, seq: 0 }], seq = 1;
+  const closed = new Map(), order = [], links = [], steps = [];
+  const sortOpen = () => open.sort((a, b) => key(a) - key(b) || a.seq - b.seq);
+  const show = () => open.map(e => ({ id: e.id, g: e.g }));
+  steps.push({ cur: -1, fr: show(), vis: [], links: [], msg: '출발 노드 S를 후보 목록에 넣는다.' });
+  while (open.length) {
+    sortOpen();
+    const tie = open.length > 1 && key(open[0]) === key(open[1]);
+    const e = open.shift();
+    closed.set(e.id, e);
+    order.push(e.id);
+    if (e.par >= 0) links.push([e.par, e.id]);
+    const head = '후보 목록에서 ' + what + '가 가장 작은 노드 ' + L(e.id) + ' (' + val(e) + ')를 꺼낸다.';
+    if (e.id === goal) {
+      const path = [];
+      for (let x = e.id; x >= 0; x = closed.get(x).par) path.unshift(x);
+      steps.push({ cur: e.id, fr: show(), vis: order.slice(), links: links.slice(), done: true, found: true, path, cost: e.g, tie, msg: head + ' 도착 노드이므로 끝낸다.' });
+      break;
+    }
+    const added = [], upd = [];
+    G.adj[e.id].forEach(nb => {
+      if (closed.has(nb.to)) return;
+      const ng = e.g + nb.w, ex = open.find(o => o.id === nb.to);
+      if (!ex) { open.push({ id: nb.to, g: ng, par: e.id, seq: seq++ }); added.push(nb.to); }
+      else if (algo === 'astar' && ng < ex.g) { ex.g = ng; ex.par = e.id; upd.push(nb.to); }
+    });
+    sortOpen();
+    let tail = added.length ? ' 이어진 노드(' + added.map(L).join(', ') + ')를 후보 목록에 넣는다.' : ' 새로 넣을 노드가 없다.';
+    if (upd.length) tail += ' 노드 ' + upd.map(L).join(', ') + '의 값은 더 작은 값으로 바꾼다.';
+    steps.push({ cur: e.id, fr: show(), vis: order.slice(), links: links.slice(), tie, msg: head + tail });
+  }
+  return steps;
+}
+
+function pathWeights(G, path) {
+  const ws = [];
+  for (let i = 0; i + 1 < path.length; i++) ws.push(G.adj[path[i]].find(e => e.to === path[i + 1]).w);
+  return ws;
+}
+
+function drawGraph(svg, wrap, st, showW) {
+  const G = S.graph, N = G.nodes, W = wrap.clientWidth - 2;
+  const pad = 46, rowH = isMobile() ? 86 : 100;
+  const colSp = Math.max(70, Math.min(170, (W - 2 * pad) / (G.ncols - 1)));
+  const cy = pad + rowH;
+  N.forEach(x => { x.x = pad + x.col * colSp; x.y = cy + (x.row - (x.size - 1) / 2) * rowH; });
+  const w = (G.ncols - 1) * colSp + 2 * pad, h = 2 * pad + 2 * rowH + 14;
+  const vis = new Map(st.vis.map((id, i) => [id, i + 1]));
+  const wait = new Set(st.fr.map(e => e.id));
+  const pair = (a, b) => Math.min(a, b) + '-' + Math.max(a, b);
+  const onp = new Set(), walked = new Set((st.links || []).map(l => pair(l[0], l[1])));
+  if (st.path) for (let i = 0; i + 1 < st.path.length; i++) onp.add(pair(st.path[i], st.path[i + 1]));
+  const pn = new Set(st.path || []);
+  let s = '', labs = '';
+  G.edges.forEach(e => {
+    const a = N[e.a], b = N[e.b], k = pair(e.a, e.b);
+    s += '<line class="edge' + (onp.has(k) ? ' onpath' : walked.has(k) ? ' walked' : '') + '" x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '"/>';
+    if (showW) {
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      labs += '<rect class="wbox" x="' + (mx - 9) + '" y="' + (my - 9) + '" width="18" height="18" rx="2"/><text class="cost" x="' + mx + '" y="' + my + '">' + e.w + '</text>';
+    }
+  });
+  s += labs;
+  N.forEach(x => {
+    const state = x.id === st.cur ? 's-cur' : vis.has(x.id) ? 's-done' : wait.has(x.id) ? 's-wait' : 's-none';
+    s += '<g class="node gnode ' + state + (pn.has(x.id) ? ' onpath' : '') + '">';
+    if (x.label === 'G') s += '<circle class="ring" cx="' + x.x + '" cy="' + x.y + '" r="27"/>';
+    s += '<circle class="body" cx="' + x.x + '" cy="' + x.y + '" r="22"/>';
+    s += '<text class="lab" x="' + x.x + '" y="' + (x.y - 6) + '">' + x.label + '</text>';
+    s += '<text class="hin" x="' + x.x + '" y="' + (x.y + 9) + '">h=' + x.h + '</text>';
+    if (vis.has(x.id)) s += '<text class="ord" x="' + (x.x + 27) + '" y="' + (x.y - 20) + '">' + vis.get(x.id) + '</text>';
+    if (x.label === 'S' || x.label === 'G') s += '<text class="tag" x="' + x.x + '" y="' + (x.y + 46) + '">' + (x.label === 'S' ? '출발' : '도착') + '</text>';
+    s += '</g>';
+  });
+  setSvg(svg, w, h, W, s);
+}
+
+function setSvg(svg, w, h, W, inner) {
+  const k = Math.min(1, W / w);
+  svg.setAttribute('width', w * k);
+  svg.setAttribute('height', h * k);
+  svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+  svg.innerHTML = inner;
+}
+
+/* ---------- 화면 ---------- */
+function renderStatus() {
+  const st = S.steps[S.i], algo = S.tab, A = ALGOS[algo], graph = A.kind === 'graph';
+  const N = graph ? S.graph.nodes : S.tree, L = id => N[id].label;
+  $('msg').textContent = st.msg;
+  $('listTitle').textContent = A.title;
+  $('cells').innerHTML = st.fr.length ? st.fr.map(e => {
+    let sub = '';
+    if (algo === 'gbfs') sub = '<small>h=' + N[e.id].h + '</small>';
+    if (algo === 'astar') sub = '<small>' + e.g + '+' + N[e.id].h + '=' + (e.g + N[e.id].h) + '</small>';
+    return '<div class="cell"><b>' + L(e.id) + '</b>' + sub + '</div>';
+  }).join('') : '<span class="empty">비어 있음</span>';
+  $('orderTitle').textContent = graph ? '꺼낸 순서' : '방문 순서';
+  $('order').textContent = st.vis.map(L).join(' → ');
+  $('resultBox').hidden = !st.done;
+  if (st.done) {
+    let r = '<dt>' + (graph ? '꺼낸 노드' : '방문한 노드') + '</dt><dd>' + st.vis.length + '개</dd>';
+    if (st.found) r += '<dt>찾은 경로</dt><dd>' + st.path.map(L).join(' → ') + '</dd>';
+    if (st.found && graph) r += '<dt>누적 가중치</dt><dd>' + pathWeights(S.graph, st.path).join(' + ') + ' = ' + st.cost + '</dd>';
+    $('result').innerHTML = r;
+  }
+  $('termsBox').hidden = !graph;
+  if (graph) {
+    let t = '<dt>h</dt><dd>그 노드에서 도착 노드까지 남은 거리의 예상값</dd>';
+    if (algo === 'astar') t += '<dt>g</dt><dd>출발 노드에서 그 노드까지 지나온 간선의 가중치 합</dd><dt>f</dt><dd>g + h. 후보 목록에는 g+h=f 순서로 적는다.</dd>';
+    t += '<dt>간선 숫자</dt><dd>가중치' + (algo === 'gbfs' ? '. 최상 우선 탐색은 고를 때 쓰지 않는다.' : '') + '</dd>';
+    $('terms').innerHTML = t;
+  }
+  $('count').textContent = S.i + ' / ' + (S.steps.length - 1) + ' 단계';
+  $('btnPrev').disabled = $('btnFirst').disabled = S.i === 0;
+  $('btnNext').disabled = $('btnLast').disabled = S.i === S.steps.length - 1;
+  $('btnPlay').textContent = S.timer ? '멈춤' : (S.i === S.steps.length - 1 ? '다시 재생' : '재생');
+}
+
+function renderCmp() {
+  const search = S.mode === 'search', T = S.tree, GN = S.graph.nodes;
+  const tl = id => T[id].label, gl = id => GN[id].label;
+  drawTree($('cmpTree'), $('cmpTreeWrap'), { cur: -1, fr: [], vis: [], path: search ? treePath(S.goal) : null }, false);
+  const tr = ['bfs', 'dfs'].map(a => { const s = runTree(a); return { a, last: s[s.length - 1] }; });
+  let h = '<table><thead><tr><th>알고리즘</th><th>방문 순서</th><th>방문한 노드</th></tr></thead><tbody>';
+  const tmin = Math.min(...tr.map(r => r.last.vis.length));
+  tr.forEach(r => {
+    h += '<tr' + (search && r.last.vis.length === tmin ? ' class="best"' : '') + '><td class="num">' + ALGOS[r.a].short + '</td><td class="seq">' + r.last.vis.map(tl).join(' → ') + '</td><td class="num">' + r.last.vis.length + '개</td></tr>';
+  });
+  h += '</tbody></table><p>' + (search
+    ? '목표 노드 ' + tl(S.goal) + ', 경로 ' + treePath(S.goal).map(tl).join(' → ') + '. 트리에서는 뿌리 노드에서 목표 노드까지 가는 길이 하나뿐이어서 찾은 경로는 같고, 방문 순서와 방문한 노드 수가 다르다.'
+    : '순회는 모든 노드를 한 번씩 방문하므로 방문한 노드 수는 같고 순서만 다르다.') + '</p>';
+  $('cmpTreeTable').innerHTML = h;
+
+  const gr = ['gbfs', 'astar'].map(a => { const s = runGraph(S.graph, a); return { a, last: s[s.length - 1] }; });
+  drawGraph($('cmpGraph'), $('cmpGraphWrap'), { cur: -1, fr: [], vis: [], path: gr[1].last.path }, true);
+  const gmin = Math.min(...gr.map(r => r.last.cost));
+  h = '<table><thead><tr><th>알고리즘</th><th>꺼낸 순서</th><th>찾은 경로</th><th>누적 가중치</th></tr></thead><tbody>';
+  gr.forEach(r => {
+    h += '<tr' + (r.last.cost === gmin ? ' class="best"' : '') + '><td class="num">' + ALGOS[r.a].short + '</td><td class="seq">' + r.last.vis.map(gl).join(' → ') + '</td><td class="seq">' + r.last.path.map(gl).join(' → ') + '</td><td class="num">' + r.last.cost + '</td></tr>';
+  });
+  h += '</tbody></table><p>' + (gr[0].last.cost > gr[1].last.cost
+    ? '최상 우선 탐색은 h만 보고 지나온 경로의 가중치를 고려하지 않아 누적 가중치가 더 큰 경로를 찾았다. A* 탐색은 지나온 경로의 가중치 g를 평가 함수에 포함하므로 누적 가중치가 더 작은 경로를 찾았다.'
+    : '이 그래프에서는 두 탐색이 찾은 경로의 누적 가중치가 같다. 그래프를 새로 만들면 달라지는 경우를 볼 수 있다.') + ' 그림에 표시한 경로는 A* 탐색이 찾은 경로이다.</p>';
+  $('cmpGraphTable').innerHTML = h;
+}
+
+function renderFig() {
+  if (S.tab === 'cmp') return;
+  const st = S.steps[S.i];
+  if (ALGOS[S.tab].kind === 'tree') drawTree($('fig'), $('figWrap'), st, true);
+  else drawGraph($('fig'), $('figWrap'), st, true);
+}
+
+function render() {
+  const cmp = S.tab === 'cmp', kind = cmp ? 'cmp' : ALGOS[S.tab].kind, search = S.mode === 'search';
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === S.tab));
+  document.querySelectorAll('#mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === S.mode));
+  $('modeHint').textContent = search ? '트리에서 노드를 누르면 목표 노드가 바뀐다.' : '목표 없이 모든 노드를 방문한다.';
+  $('fMode').hidden = $('fTreeN').hidden = kind === 'graph';
+  $('fGraphN').hidden = kind === 'tree';
+  $('btnNew').textContent = kind === 'tree' ? '새 트리 만들기' : kind === 'graph' ? '새 그래프 만들기' : '모두 새로 만들기';
+  $('algoName').textContent = cmp ? '알고리즘 비교' : ALGOS[S.tab].name;
+  $('algoDesc').textContent = cmp ? '같은 그림을 두 알고리즘으로 돌린 결과이다.' : ALGOS[S.tab].desc;
+  document.querySelectorAll('.lg-run').forEach(li => { li.hidden = cmp; });
+  $('lgGoal').hidden = $('lgPath').hidden = kind === 'tree' && !search;
+  $('figWrap').hidden = $('player').hidden = $('status').hidden = cmp;
+  $('cmp').hidden = !cmp;
+  $('app').classList.toggle('is-cmp', cmp);
+  if (cmp) renderCmp(); else { renderFig(); renderStatus(); }
+}
+
+function stop() { clearInterval(S.timer); S.timer = null; }
+function restart() {
+  stop();
+  if (S.tab !== 'cmp') S.steps = ALGOS[S.tab].kind === 'tree' ? runTree(S.tab) : runGraph(S.graph, S.tab);
+  S.i = 0;
+  render();
+}
+function go(i) {
+  S.i = Math.max(0, Math.min(S.steps.length - 1, i));
+  if (S.i === S.steps.length - 1) stop();
+  render();
+}
+function play() {
+  if (S.timer) { stop(); render(); return; }
+  if (S.i === S.steps.length - 1) S.i = 0;
+  S.timer = setInterval(() => go(S.i + 1), +$('selSpeed').value);
+  render();
+}
+function setGoal(id) {
+  if (S.mode !== 'search' || S.tab === 'cmp' || ALGOS[S.tab].kind !== 'tree' || id === 0) return;
+  S.goal = id;
+  restart();
+}
+function applyView() {
+  document.body.className = window.innerWidth < 820 ? 'v-mobile' : 'v-desktop';
+}
+
+$('tabs').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  S.tab = b.dataset.tab;
+  restart();
+});
+$('mode').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  S.mode = b.dataset.mode;
+  restart();
+});
+$('rngTree').addEventListener('input', e => { S.tn = +e.target.value; $('outTree').textContent = S.tn; genTree(); restart(); });
+$('rngGraph').addEventListener('input', e => { S.gn = +e.target.value; $('outGraph').textContent = S.gn; genGraph(); restart(); });
+$('btnNew').addEventListener('click', () => {
+  const kind = S.tab === 'cmp' ? 'cmp' : ALGOS[S.tab].kind;
+  if (kind !== 'graph') genTree();
+  if (kind !== 'tree') genGraph();
+  restart();
+});
+$('btnFirst').addEventListener('click', () => { stop(); go(0); });
+$('btnPrev').addEventListener('click', () => { stop(); go(S.i - 1); });
+$('btnNext').addEventListener('click', () => { stop(); go(S.i + 1); });
+$('btnLast').addEventListener('click', () => { stop(); go(S.steps.length - 1); });
+$('btnPlay').addEventListener('click', play);
+$('selSpeed').addEventListener('change', () => { if (S.timer) { stop(); play(); } });
+$('fig').addEventListener('click', e => { const g = e.target.closest('.pick'); if (g) setGoal(+g.dataset.id); });
+$('fig').addEventListener('keydown', e => {
+  const g = e.target.closest('.pick');
+  if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); setGoal(+g.dataset.id); }
+});
+$('btnSet').addEventListener('click', () => {
+  const open = $('settings').classList.toggle('open');
+  $('btnSet').setAttribute('aria-expanded', open);
+});
+document.addEventListener('keydown', e => {
+  if (S.tab === 'cmp' || /INPUT|SELECT|BUTTON/.test(e.target.tagName)) return;
+  if (e.key === 'ArrowRight') { stop(); go(S.i + 1); }
+  else if (e.key === 'ArrowLeft') { stop(); go(S.i - 1); }
+  else if (e.key === ' ') { e.preventDefault(); play(); }
+});
+let rz;
+window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { applyView(); render(); }, 120); });
+
+applyView();
+genTree();
+genGraph();
+restart();
+</script>
+</body>
+</html>
